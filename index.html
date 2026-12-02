@@ -114,6 +114,7 @@
       </div>
       <div class="chips" id="chips"></div>
       <p class="hint" id="countHint">Adicione pelo menos 3 pessoas.</p>
+      <p class="hint">💾 Os nomes ficam salvos neste aparelho.</p>
       <div class="err" id="err"></div>
       <button class="full" id="drawBtn" disabled>Gerar sorteio 🎲</button>
     </div>
@@ -177,6 +178,11 @@
   function save(state){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }catch(e){} }
   function load(){ try{ return JSON.parse(localStorage.getItem(STORE_KEY)) || null; }catch(e){ return null; } }
   function clearStore(){ try{ localStorage.removeItem(STORE_KEY); }catch(e){} }
+  const DRAFT_KEY = 'amigo-invisivel-castro-nomes';
+  function saveDraft(){
+    try{ localStorage.setItem(DRAFT_KEY, JSON.stringify({ names, v: $('evValue').value, d: $('evDate').value })); }catch(e){}
+  }
+  function loadDraft(){ try{ return JSON.parse(localStorage.getItem(DRAFT_KEY)) || null; }catch(e){ return null; } }
 
   function toast(msg){
     const t = document.createElement('div'); t.className='toast'; t.textContent = msg;
@@ -251,6 +257,7 @@
     const c = names.length;
     $('countHint').textContent = c < 3 ? `Adicione pelo menos 3 pessoas (${c} até agora).` : `${c} participantes.`;
     $('drawBtn').disabled = c < 3;
+    saveDraft();
   }
 
   function addName(){
@@ -264,6 +271,14 @@
     names.push(v); $('nameInput').value = ''; $('nameInput').focus(); renderChips();
   }
   $('addBtn').addEventListener('click', addName);
+  $('evValue').addEventListener('input', saveDraft);
+  $('evDate').addEventListener('input', saveDraft);
+  const draft = loadDraft();
+  if(draft){
+    if(Array.isArray(draft.names)) names = draft.names.filter(n => typeof n === 'string');
+    $('evValue').value = draft.v || '';
+    $('evDate').value = draft.d || '';
+  }
   $('nameInput').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); addName(); } });
 
   // Embaralha e forma um único ciclo: cada um tira o próximo da fila.
@@ -317,8 +332,8 @@
   }
 
   $('resetBtn').addEventListener('click', () => {
-    if(!confirm('Isso apaga os links atuais deste aparelho. Os links já enviados continuam funcionando. Continuar?')) return;
-    clearStore(); names = [];
+    if(!confirm('Isso apaga os links atuais deste aparelho (os nomes continuam salvos). Os links já enviados continuam funcionando. Continuar?')) return;
+    clearStore();
     $('links').classList.add('hidden'); $('setup').classList.remove('hidden');
     $('subtitle').textContent = 'Cada um sorteia no próprio celular'; $('metaPills').innerHTML = '';
     renderChips();
