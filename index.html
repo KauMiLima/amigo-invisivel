@@ -159,19 +159,32 @@
   const KEY = 'amigo-secreto-natal';
 
   // --- codificação do link (embaralha o conteúdo para o nome sorteado não ficar legível) ---
+  // Formato curto: "quem|tirou|valor|data", embaralhado e em hexadecimal (só 0-9 e a-f),
+  // para o WhatsApp nunca quebrar o link.
   function encode(obj){
-    const bytes = new TextEncoder().encode(JSON.stringify(obj));
-    const out = bytes.map((b,i) => b ^ KEY.charCodeAt(i % KEY.length));
-    let bin = ''; out.forEach(b => bin += String.fromCharCode(b));
-    return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    const txt = [obj.me, obj.to, obj.v || '', obj.d || ''].map(x => String(x).replace(/\|/g,'/')).join('|');
+    const bytes = new TextEncoder().encode(txt);
+    return Array.from(bytes, (b,i) => (b ^ KEY.charCodeAt(i % KEY.length)).toString(16).padStart(2,'0')).join('');
   }
   function decode(str){
+    try{
+      if(!/^[0-9a-f]+$/i.test(str) || str.length % 2) return null;
+      const bytes = new Uint8Array(str.length/2);
+      for(let i=0;i<bytes.length;i++) bytes[i] = parseInt(str.substr(i*2,2),16) ^ KEY.charCodeAt(i % KEY.length);
+      const [me, to, v, d] = new TextDecoder().decode(bytes).split('|');
+      return { me, to, v, d };
+    }catch(e){ return null; }
+  }
+
+  // Formato antigo (#p=...), para os links que já foram gerados continuarem valendo
+  function decodeOld(str){
     try{
       str = str.replace(/-/g,'+').replace(/_/g,'/');
       while(str.length % 4) str += '=';
       const bin = atob(str);
       const bytes = Uint8Array.from(bin, (c,i) => c.charCodeAt(0) ^ KEY.charCodeAt(i % KEY.length));
-      return JSON.parse(new TextDecoder().decode(bytes));
+      const o = JSON.parse(new TextDecoder().decode(bytes));
+      return o && o.me && o.to ? { me:o.me, to:o.to, v:o.v || '', d:o.d || '' } : null;
     }catch(e){ return null; }
   }
 
@@ -197,15 +210,16 @@
   }
 
   // ===================== PARTICIPANTE =====================
-  const hash = location.hash.slice(1);
-  if(hash.startsWith('p=')){
+  const code = new URLSearchParams(location.search).get('p');
+  const oldHash = location.hash.startsWith('#p=') ? location.hash.slice(3) : null;
+  if(code !== null || oldHash !== null){
     $('setup').classList.add('hidden');
-    const data = decode(hash.slice(2));
+    const data = code !== null ? decode(code.trim()) : decodeOld(oldHash);
     if(!data || !data.me || !data.to){ $('invalid').classList.remove('hidden'); return; }
     $('participant').classList.remove('hidden');
     $('pName').textContent = data.me;
     setMeta(data);
-    const pool = (data.all && data.all.length ? data.all : [data.to]).filter(n => n !== data.me);
+    const pool = ['🎁','🎄','⭐','🎅','🔔','❄️','🎀'];
 
     $('revealBtn').addEventListener('click', () => {
       $('revealBtn').disabled = true;
@@ -243,7 +257,7 @@
 
   // ===================== ORGANIZADOR =====================
   let names = [];
-  const baseUrl = location.href.split('#')[0];
+  const baseUrl = location.origin + location.pathname;
 
   function renderChips(){
     const box = $('chips'); box.innerHTML = '';
@@ -297,7 +311,7 @@
     const pairs = makeDraw(names);
     const people = pairs.map(p => ({
       me: p.me,
-      link: baseUrl + '#p=' + encode({ me: p.me, to: p.to, all: names, ...ev })
+      link: baseUrl + '?p=' + encode({ me: p.me, to: p.to, ...ev })
     })).sort((x,y) => x.me.localeCompare(y.me, 'pt-BR'));
     const state = { ev, people };
     save(state);
@@ -322,8 +336,8 @@
 
       const wa = document.createElement('button'); wa.className = 'wa small'; wa.textContent = 'WhatsApp';
       wa.addEventListener('click', () => {
-        const msg = `🎁 Oi, ${p.me}! Seu link do Amigo Invisível da Família Castro. Abra e toque em Sortear — não mostre pra ninguém: ${p.link}`;
-        window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+        const msg = `Oi, ${p.me}! Seu link do Amigo Invisível da Família Castro. Abra e toque em Sortear (não mostre pra ninguém):\n\n${p.link}`;
+        window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent(msg), '_blank');
       });
 
       acts.append(copy, wa);
@@ -340,7 +354,18 @@
   });
 
   const saved = load();
-  if(saved && saved.people) showLinks(saved); else renderChips();
+  if(saved && saved.people){
+    // Converte links antigos (#p=) salvos neste aparelho para o formato novo, mantendo o mesmo sorteio
+    let changed = false;
+    saved.people.forEach(p => {
+      const i = p.link.indexOf('#p=');
+      if(i === -1) return;
+      const data = decodeOld(p.link.slice(i + 3));
+      if(data){ p.link = baseUrl + '?p=' + encode(data); changed = true; }
+    });
+    if(changed) save(saved);
+    showLinks(saved);
+  } else renderChips();
 })();
 </script>
 </body>
